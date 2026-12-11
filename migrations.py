@@ -1,4 +1,4 @@
-"""Small, additive SQLite migrations for installations without Alembic."""
+"""Small, additive schema migrations for installations without Alembic."""
 
 from sqlalchemy import inspect, text
 
@@ -6,7 +6,7 @@ import models
 
 
 def ensure_sqlite_schema(engine) -> None:
-    """Add new nullable destination fields and maintain an SQLite R*Tree index."""
+    """Add missing columns and maintain the SQLite-only geographic index."""
     inspector = inspect(engine)
     if "destinations" not in inspector.get_table_names():
         models.Base.metadata.create_all(bind=engine)
@@ -38,41 +38,42 @@ def ensure_sqlite_schema(engine) -> None:
             "CREATE INDEX IF NOT EXISTS ix_destinations_lat_lon "
             "ON destinations(latitude, longitude)"
         ))
-        connection.execute(text(
-            "CREATE VIRTUAL TABLE IF NOT EXISTS destination_geo "
-            "USING rtree(id, min_lat, max_lat, min_lon, max_lon)"
-        ))
-        connection.execute(text("""
-            CREATE TRIGGER IF NOT EXISTS destinations_geo_insert
-            AFTER INSERT ON destinations
-            WHEN NEW.latitude IS NOT NULL AND NEW.longitude IS NOT NULL
-            BEGIN
-                INSERT OR REPLACE INTO destination_geo
-                    (id, min_lat, max_lat, min_lon, max_lon)
-                VALUES (NEW.id, NEW.latitude, NEW.latitude, NEW.longitude, NEW.longitude);
-            END
-        """))
-        connection.execute(text("""
-            CREATE TRIGGER IF NOT EXISTS destinations_geo_update
-            AFTER UPDATE OF latitude, longitude ON destinations
-            BEGIN
-                DELETE FROM destination_geo WHERE id = OLD.id;
-                INSERT OR REPLACE INTO destination_geo
-                    (id, min_lat, max_lat, min_lon, max_lon)
-                SELECT NEW.id, NEW.latitude, NEW.latitude, NEW.longitude, NEW.longitude
-                WHERE NEW.latitude IS NOT NULL AND NEW.longitude IS NOT NULL;
-            END
-        """))
-        connection.execute(text("""
-            CREATE TRIGGER IF NOT EXISTS destinations_geo_delete
-            AFTER DELETE ON destinations
-            BEGIN
-                DELETE FROM destination_geo WHERE id = OLD.id;
-            END
-        """))
-        connection.execute(text("""
-            INSERT OR REPLACE INTO destination_geo (id, min_lat, max_lat, min_lon, max_lon)
-            SELECT id, latitude, latitude, longitude, longitude
-            FROM destinations
-            WHERE latitude IS NOT NULL AND longitude IS NOT NULL
-        """))
+        if engine.dialect.name == "sqlite":
+            connection.execute(text(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS destination_geo "
+                "USING rtree(id, min_lat, max_lat, min_lon, max_lon)"
+            ))
+            connection.execute(text("""
+                CREATE TRIGGER IF NOT EXISTS destinations_geo_insert
+                AFTER INSERT ON destinations
+                WHEN NEW.latitude IS NOT NULL AND NEW.longitude IS NOT NULL
+                BEGIN
+                    INSERT OR REPLACE INTO destination_geo
+                        (id, min_lat, max_lat, min_lon, max_lon)
+                    VALUES (NEW.id, NEW.latitude, NEW.latitude, NEW.longitude, NEW.longitude);
+                END
+            """))
+            connection.execute(text("""
+                CREATE TRIGGER IF NOT EXISTS destinations_geo_update
+                AFTER UPDATE OF latitude, longitude ON destinations
+                BEGIN
+                    DELETE FROM destination_geo WHERE id = OLD.id;
+                    INSERT OR REPLACE INTO destination_geo
+                        (id, min_lat, max_lat, min_lon, max_lon)
+                    SELECT NEW.id, NEW.latitude, NEW.latitude, NEW.longitude, NEW.longitude
+                    WHERE NEW.latitude IS NOT NULL AND NEW.longitude IS NOT NULL;
+                END
+            """))
+            connection.execute(text("""
+                CREATE TRIGGER IF NOT EXISTS destinations_geo_delete
+                AFTER DELETE ON destinations
+                BEGIN
+                    DELETE FROM destination_geo WHERE id = OLD.id;
+                END
+            """))
+            connection.execute(text("""
+                INSERT OR REPLACE INTO destination_geo (id, min_lat, max_lat, min_lon, max_lon)
+                SELECT id, latitude, latitude, longitude, longitude
+                FROM destinations
+                WHERE latitude IS NOT NULL AND longitude IS NOT NULL
+            """))

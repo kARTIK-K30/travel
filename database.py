@@ -14,9 +14,21 @@ DATABASE_URL = os.getenv(
     else f"sqlite:///{(BASE_DIR / 'tourism.db').as_posix()}",
 )
 
+# Render and many hosted Postgres providers supply ``postgres://`` or
+# ``postgresql://`` URLs. Use psycopg 3 explicitly so no implicit driver is
+# required, and keep SQLite-only connection arguments off Postgres engines.
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL[len("postgres://"):]
+elif DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL[len("postgresql://"):]
+
+IS_SQLITE = DATABASE_URL.startswith("sqlite:")
+connect_args = {"check_same_thread": False} if IS_SQLITE else {}
+
 engine = create_engine(
     DATABASE_URL,
-    connect_args={"check_same_thread": False}
+    connect_args=connect_args,
+    pool_pre_ping=True,
 )
 
 SessionLocal = sessionmaker(
