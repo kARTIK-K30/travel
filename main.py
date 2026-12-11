@@ -21,6 +21,9 @@ from sqlalchemy.exc import IntegrityError
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
+_render_gemini_secret = Path("/etc/secrets/gemini_api_key.txt")
+if not os.getenv("GEMINI_API_KEY", "").strip() and _render_gemini_secret.is_file():
+    os.environ["GEMINI_API_KEY"] = _render_gemini_secret.read_text(encoding="utf-8").strip()
 
 import models
 import schemas
